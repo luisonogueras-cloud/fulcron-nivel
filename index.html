@@ -57,6 +57,10 @@ header p{margin:2px 0 0;color:var(--muted);font-size:.9rem}
 .campo{flex-direction:column;justify-content:flex-start}
 .campo input{font:inherit;font-family:var(--mono);padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%}
 .err{color:var(--bad)!important;font-weight:600}
+.marca{cursor:default;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.pinrow{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.pinrow .campo{flex:1 1 160px}
+.pinrow input{font:inherit;font-family:var(--mono);padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%;letter-spacing:.3em}
 .sub{font-family:var(--display);font-size:1rem;font-weight:600;margin:6px 0 0}
 .dibujo{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;justify-content:center}
 .dibujo svg{width:100%;max-width:360px;height:auto}
@@ -131,15 +135,26 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
 
 <div class="wrap">
   <header>
-    <div class="marca"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,3 22,20 2,20" fill="var(--accent)"/></svg><span>Fulcron Echo</span></div>
+    <div class="marca" id="marca"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,3 22,20 2,20" fill="var(--accent)"/></svg><span>Fulcron Echo</span></div>
     <h1>Cisterna de la casa <span class="tag">Datos de prueba</span></h1>
     <p>El agua del dibujo sube y baja según el nivel. Más adelante estos datos vendrán del ESP32.</p>
   </header>
 
-  <nav class="tabs" role="tablist" aria-label="Secciones">
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Secciones" hidden>
     <button role="tab" id="tabNivel" aria-selected="true">Nivel</button>
     <button role="tab" id="tabAjustes" aria-selected="false">Ajustes (solo técnico)</button>
   </nav>
+
+  <section class="test pin" id="pinPanel" hidden>
+    <h2>Acceso del técnico</h2>
+    <p>Escribe el PIN para entrar a los ajustes y la calibración.</p>
+    <form id="pinForm" class="pinrow">
+      <label for="pinIn" class="campo">PIN<input type="password" id="pinIn" inputmode="numeric" autocomplete="off" maxlength="12"></label>
+      <button type="submit" class="primary">Entrar</button>
+      <button type="button" id="pinCancel">Cancelar</button>
+    </form>
+    <p class="err" id="pinErr" hidden>PIN incorrecto. Inténtalo otra vez.</p>
+  </section>
 
   <section class="panel v-nivel" aria-label="Nivel actual">
     <div class="tank-area">
@@ -221,11 +236,28 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
       <strong id="ma">4.00 mA</strong>
     </div>
     <p id="lecNota">Rango del transmisor: 4 mA = 0 inWC, 20 mA = 100 inWC.</p>
+    <div class="s-sum">
+      <h3 class="sub">Calibración del sensor (cero y span)</h3>
+      <p>Igual que al calibrar un transmisor: escribe la corriente que da el sensor en el cero y en el máximo de su rango. Así se corrige un sensor que venga desviado de fábrica.</p>
+      <div class="campos">
+        <label for="calRng" class="campo">Rango del sensor (inWC)<input type="number" id="calRng" min="1" max="2000" step="0.1" value="100"></label>
+        <label for="calZ" class="campo">mA en el cero<input type="number" id="calZ" min="3" max="6" step="0.001" value="4.000"></label>
+        <label for="calS" class="campo">mA en el máximo (span)<input type="number" id="calS" min="10" max="21" step="0.001" value="20.000"></label>
+      </div>
+      <div class="lecturama"><span>Nivel con esta calibración</span><strong id="calNivel">0.0 in</strong></div>
+      <div class="row">
+        <button id="calCero">Usar la lectura actual como cero</button>
+        <button id="calReset">Restablecer 4-20 mA</button>
+      </div>
+      <p class="err" id="calErr" hidden></p>
+    </div>
+    <div class="row"><button id="salirTec">Salir del modo técnico</button></div>
   </section>
 </div>
 
 <script>
-const RANGO_SENSOR = 254;    // cm, WIKA IL-10 (0-100 inWC)
+let calRng = 100, calZ = 4, calS = 20;   // calibración: rango en inWC y mA en cero/span
+const rangoCm = () => calRng * 2.54;
 const $ = id => document.getElementById(id);
 let ALTURA_LLENA = 76;       // cm (29.9 in)
 let GALONES = 600;
@@ -234,9 +266,9 @@ let sensor = 'sum', montaje = 36, zonaMuerta = 10;   // montaje y zona muerta en
 try {
   unidad = localStorage.getItem('unidad') || 'in';
   const g = JSON.parse(localStorage.getItem('ajustes') || 'null');
-  if (g) { ALTURA_LLENA = g.alt; GALONES = g.gal; alarma = g.alm; aviso = g.avi; if (g.sen) { sensor = g.sen; montaje = g.mon; zonaMuerta = g.zm; } }
+  if (g) { ALTURA_LLENA = g.alt; GALONES = g.gal; alarma = g.alm; aviso = g.avi; if (g.sen) { sensor = g.sen; montaje = g.mon; zonaMuerta = g.zm; } if (g.cr) { calRng = g.cr; calZ = g.cz; calS = g.cs; } }
 } catch (e) {}
-function guardar(){ try { localStorage.setItem('ajustes', JSON.stringify({alt:ALTURA_LLENA, gal:GALONES, alm:alarma, avi:aviso, sen:sensor, mon:montaje, zm:zonaMuerta})); } catch (e) {} }
+function guardar(){ try { localStorage.setItem('ajustes', JSON.stringify({alt:ALTURA_LLENA, gal:GALONES, alm:alarma, avi:aviso, sen:sensor, mon:montaje, zm:zonaMuerta, cr:calRng, cz:calZ, cs:calS})); } catch (e) {} }
 function alto(cm){
   const pulg = cm / 2.54;
   return unidad === 'ft' ? (pulg / 12).toFixed(2) + ' ft' : pulg.toFixed(1) + ' in';
@@ -258,7 +290,11 @@ function pintar(){
   $('escalaDer').innerHTML = [100,75,50,25,0].map(v => '<span>' + alto(ALTURA_LLENA * v / 100) + '</span>').join('');
   $('gal').innerHTML = Math.round(GALONES * p / 100).toLocaleString('es-PR') + ' galones <small>de ' + GALONES.toLocaleString('es-PR') + '</small>';
   if (sensor === 'ult') $('ma').textContent = Math.max(0, montaje - cm / 2.54).toFixed(1) + ' in';
-  else $('ma').textContent = (4 + cm / RANGO_SENSOR * 16).toFixed(2) + ' mA';
+  else {
+    maActual = 4 + cm / rangoCm() * 16;   // en la demo, la señal de un sensor ideal
+    $('ma').textContent = maActual.toFixed(2) + ' mA';
+    $('calNivel').textContent = alto(nivelConCal(maActual) * 2.54);
+  }
   $('tankImg').setAttribute('aria-label', 'Cisterna al ' + Math.round(p) + '%');
   $('mark').style.bottom = alarma + '%';
   $('markLbl').textContent = 'Alarma ' + alarma + '%';
@@ -389,6 +425,7 @@ function ponerSensor(s){
   $('sSum').setAttribute('aria-pressed', !u);
   $('sUlt').setAttribute('aria-pressed', u);
   document.querySelectorAll('.s-ult').forEach(el => el.hidden = !u);
+  document.querySelectorAll('.s-sum').forEach(el => el.hidden = u);
   $('sensorS').hidden = u; $('sensorU').hidden = !u;
   $('sNota').textContent = u ? 'El ultrasónico va en la tapa y mide la distancia hasta el agua. Nivel = altura del sensor − distancia medida.' : 'El sumergible va en el fondo y mide la altura del agua hacia arriba.';
   $('lecLbl').textContent = u ? 'Distancia del sensor al agua' : 'Señal del sensor ahora';
@@ -435,10 +472,58 @@ function verTab(t){
   document.querySelectorAll('.v-nivel').forEach(el => el.hidden = aj);
   document.querySelectorAll('.v-ajustes').forEach(el => el.hidden = !aj);
 }
+// ---------- Calibración ----------
+let maActual = 4;
+function nivelConCal(ma){ return Math.max(0, (ma - calZ) / (calS - calZ) * calRng); }   // en pulgadas
+function revisarCal(){
+  const r = parseFloat($('calRng').value), z = parseFloat($('calZ').value), s = parseFloat($('calS').value);
+  const e = $('calErr');
+  if (!(r > 0)) { e.textContent = 'El rango del sensor tiene que ser mayor que 0.'; e.hidden = false; return; }
+  if (!(z >= 3 && z <= 6)) { e.textContent = 'La corriente del cero debe estar entre 3 y 6 mA.'; e.hidden = false; return; }
+  if (!(s >= 10 && s <= 21 && s > z + 4)) { e.textContent = 'La corriente del máximo debe estar entre 10 y 21 mA.'; e.hidden = false; return; }
+  e.hidden = true; calRng = r; calZ = z; calS = s; guardar(); pintar();
+}
+['calRng','calZ','calS'].forEach(id => $(id).addEventListener('input', revisarCal));
+$('calCero').onclick = () => { $('calZ').value = maActual.toFixed(3); revisarCal(); };
+$('calReset').onclick = () => { $('calZ').value = '4.000'; $('calS').value = '20.000'; revisarCal(); };
+$('calRng').value = calRng; $('calZ').value = calZ.toFixed(3); $('calS').value = calS.toFixed(3);
+
+// ---------- Acceso del técnico ----------
+// PIN provisional. La protección fuerte irá en el ESP32, que pedirá su propia clave por Bluetooth.
+const PIN_HASH = '171dd3a96201a509f08de550db86d2266242ad22b3fdb3377b0a884672dfeed3';
+async function hashPin(p){
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('fulcron:' + p));
+  return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
+}
+let tecnico = false;
+try { tecnico = sessionStorage.getItem('tec') === '1'; } catch (e) {}
+function ponerTecnico(on){
+  tecnico = on;
+  try { on ? sessionStorage.setItem('tec', '1') : sessionStorage.removeItem('tec'); } catch (e) {}
+  $('tabs').hidden = !on;
+  $('pinPanel').hidden = true;
+  verTab(on ? 'ajustes' : 'nivel');
+}
+let toques = 0, tToque = 0;
+$('marca').addEventListener('click', () => {
+  const ahora = Date.now();
+  toques = (ahora - tToque < 1500) ? toques + 1 : 1; tToque = ahora;
+  if (toques >= 5 && !tecnico) { toques = 0; $('pinPanel').hidden = false; $('pinErr').hidden = true; $('pinIn').value = ''; $('pinIn').focus(); }
+});
+$('pinForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  let ok = false;
+  try { ok = (await hashPin($('pinIn').value)) === PIN_HASH; } catch (e) {}
+  if (ok) ponerTecnico(true); else { $('pinErr').hidden = false; $('pinIn').select(); }
+});
+$('pinCancel').onclick = () => { $('pinPanel').hidden = true; };
+$('salirTec').onclick = () => ponerTecnico(false);
+
 ponerSensor(sensor);
 $('tabNivel').onclick = () => verTab('nivel');
 $('tabAjustes').onclick = () => verTab('ajustes');
 ponerUnidad(unidad);
+ponerTecnico(tecnico);
 </script>
 
 <script>
