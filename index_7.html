@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nivel · Fulcron Echo</title>
+<meta name="description" content="Monitor de nivel de cisterna de Fulcron Echo">
+<meta name="theme-color" content="#0e2a47">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+</head>
+<body>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: una tarjeta tipo panel de instrumento; cisterna en corte a la izquierda, lectura y ajustes a la derecha (apilado en el celular) */
+:root{
+  --bg:#eef2f4; --panel:#ffffff; --fg:#17232b; --muted:#5d6c76; --line:#d5dde2;
+  --concrete:#c9d0d4; --concrete-dark:#a9b3b9; --water:#2f86c9; --water-top:#5fb0e6;
+  --ok:#1f7a4a; --ok-bg:#e1f3e8; --warn:#9a5b00; --warn-bg:#fff0d4; --bad:#a32020; --bad-bg:#fde2e2;
+  --accent:#1d6fa8;
+  --display:"Barlow Semi Condensed","Arial Narrow",system-ui,sans-serif;
+  --body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f161b; --panel:#17212a; --fg:#e4ecf1; --muted:#93a3ae; --line:#2a3843;
+  --concrete:#3a464f; --concrete-dark:#4b5862; --water:#2b7cbd; --water-top:#4fa3dc;
+  --ok:#6fd39c; --ok-bg:#163527; --warn:#f2b552; --warn-bg:#3a2c12; --bad:#ff8a8a; --bad-bg:#3d1a1a;
+  --accent:#5fb0e6; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f161b; --panel:#17212a; --fg:#e4ecf1; --muted:#93a3ae; --line:#2a3843;
+  --concrete:#3a464f; --concrete-dark:#4b5862; --water:#2b7cbd; --water-top:#4fa3dc;
+  --ok:#6fd39c; --ok-bg:#163527; --warn:#f2b552; --warn-bg:#3a2c12; --bad:#ff8a8a; --bad-bg:#3d1a1a;
+  --accent:#5fb0e6; color-scheme:dark}
+*{box-sizing:border-box}
+.marca{display:flex;align-items:center;gap:8px;font-family:var(--display);font-weight:700;font-size:1rem;letter-spacing:.04em;color:var(--muted);margin-bottom:4px}
+.marca svg{width:20px;height:20px}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.5;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px}
+.wrap{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header h1{font-family:var(--display);font-weight:700;font-size:1.9rem;margin:0;letter-spacing:.01em}
+header p{margin:2px 0 0;color:var(--muted);font-size:.9rem}
+.tag{display:inline-block;font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--warn);background:var(--warn-bg);padding:2px 8px;border-radius:4px;margin-left:6px;vertical-align:middle;font-family:var(--body);font-weight:600}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:center}
+@media (max-width:640px){.panel{grid-template-columns:minmax(0,1fr)}}
+
+/* Cisterna en corte */
+.tank-area{display:flex;gap:10px;justify-content:center;align-items:stretch}
+.scale{display:flex;flex-direction:column;justify-content:space-between;font-family:var(--mono);font-size:.72rem;color:var(--muted);text-align:right;padding-block:14px}
+.scale.right{text-align:left}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);padding:8px 14px;font-size:.95rem}
+.tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+.campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.campo{flex-direction:column;justify-content:flex-start}
+.campo input{font:inherit;font-family:var(--mono);padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%}
+.err{color:var(--bad)!important;font-weight:600}
+.marca{cursor:default;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+.pinrow{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.pinrow .campo{flex:1 1 160px}
+.pinrow input{font:inherit;font-family:var(--mono);padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%;letter-spacing:.3em}
+.sub{font-family:var(--display);font-size:1rem;font-weight:600;margin:6px 0 0}
+.dibujo{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;justify-content:center}
+.dibujo svg{width:100%;max-width:360px;height:auto}
+#dib .pared{fill:none;stroke:var(--concrete-dark);stroke-width:3;stroke-linejoin:round}
+#dib .cuerpo{fill:var(--concrete)}
+#dib .cara{fill:var(--concrete-dark);opacity:.55}
+#dib .agua{fill:var(--water)}
+#dib .aguatop{fill:var(--water-top)}
+#dib .cota{stroke:var(--muted);stroke-width:1.2;fill:none}
+#dib .cotaagua{stroke:var(--accent);stroke-width:1.2;stroke-dasharray:4 3;fill:none}
+#dib text{font-family:var(--mono);font-size:11px;fill:var(--fg)}
+#dib text.azul{fill:var(--accent)}
+.campo select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%}
+.lecturama{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 14px;border-radius:8px;background:var(--bg);border:1px solid var(--line)}
+.lecturama span{font-size:.9rem;color:var(--muted)}
+.lecturama strong{font-family:var(--mono);font-size:1.5rem;font-variant-numeric:tabular-nums}
+.mark{border-top-color:var(--muted)}
+.mark span{color:var(--muted)!important}
+.mark.media{border-top:3px solid var(--warn)}
+.mark.media span{color:var(--warn)!important}
+.mark.activa{border-top:3px solid var(--bad)}
+.mark.activa span{color:var(--bad)!important}
+.mark.activa span{color:var(--bad)}
+.galbig{font-family:var(--display);font-weight:600;font-size:1.7rem;color:var(--accent);margin-top:6px;font-variant-numeric:tabular-nums}
+.galbig small{font-size:1rem;color:var(--muted);font-weight:500}
+.unidad{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;align-self:flex-start}
+.unidad button{border:0;border-radius:0;padding:6px 12px;font-size:.82rem;background:transparent;color:var(--muted)}
+.unidad button[aria-pressed="true"]{background:var(--accent);color:var(--panel)}
+.tank{width:min(240px,52vw)!important}
+.tank{position:relative;width:min(240px,62vw);height:300px;background:var(--concrete);border-radius:10px 10px 16px 16px;padding:14px;box-shadow:inset 0 0 0 3px var(--concrete-dark)}
+.tank-inner{position:relative;height:100%;border-radius:4px 4px 10px 10px;overflow:hidden;background:repeating-linear-gradient(to top,transparent 0 calc(25% - 1px),var(--line) calc(25% - 1px) 25%),var(--panel)}
+.water{position:absolute;left:0;right:0;bottom:0;height:0%;background:linear-gradient(to bottom,var(--water-top),var(--water));transition:height 1.2s cubic-bezier(.4,.1,.2,1)}
+.wave{position:absolute;left:0;top:-12px;width:200%;height:14px;animation:ola 4s linear infinite}
+.wave path{fill:var(--water-top)}
+@keyframes ola{to{transform:translateX(-50%)}}
+.mark{position:absolute;left:0;right:0;border-top:2px dashed var(--muted);pointer-events:none;transition:bottom .4s}
+.mark span{position:absolute;right:6px;top:-20px;font-size:.7rem;font-weight:600;color:var(--warn);background:var(--panel);padding:0 4px;border-radius:3px}
+.sensor{position:absolute;left:18%;bottom:0;width:3px;height:100%;background:var(--concrete-dark)}
+.sensor::after{content:"";position:absolute;left:-5px;bottom:4px;width:13px;height:22px;border-radius:3px;background:var(--muted)}
+.sensorU{position:absolute;left:50%;top:0;width:34px;height:14px;margin-left:-17px;border-radius:0 0 4px 4px;background:var(--muted)}
+.sensorU::after{content:"";position:absolute;left:50%;top:14px;height:40px;border-left:2px dashed var(--muted);opacity:.6}
+#dib .zm{fill:var(--bad);opacity:.15}
+#dib .haz{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:3 3}
+#dib .sens{fill:var(--muted)}
+#dib text.rojo{fill:var(--bad)}
+@media (prefers-reduced-motion:reduce){.wave{animation:none}.water{transition:none}}
+
+/* Lectura */
+.reading{display:flex;flex-direction:column;gap:14px;min-width:0}
+.big{font-family:var(--display);font-weight:700;font-size:4.2rem;line-height:1;font-variant-numeric:tabular-nums}
+.big small{font-size:1.6rem;color:var(--muted);font-weight:600}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:.9rem}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.status{padding:10px 12px;border-radius:8px;font-weight:600;font-size:.92rem}
+.ok{background:var(--ok-bg);color:var(--ok)}.warn{background:var(--warn-bg);color:var(--warn)}.bad{background:var(--bad-bg);color:var(--bad)}
+.trend{font-size:.85rem;color:var(--muted)}
+
+/* Prueba */
+.test{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.test h2{font-family:var(--display);font-size:1.15rem;margin:0;font-weight:600}
+.test p{margin:0;color:var(--muted);font-size:.88rem}
+label{font-size:.88rem;font-weight:500;display:flex;justify-content:space-between;gap:8px}
+label output{font-family:var(--mono)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+button{font:inherit;font-weight:600;font-size:.9rem;padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--panel)}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="marca" id="marca"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,3 22,20 2,20" fill="var(--accent)"/></svg><span>Fulcron Echo</span></div>
+    <h1>Cisterna de la casa <span class="tag">Datos de prueba</span></h1>
+    <p>El agua del dibujo sube y baja según el nivel. Más adelante estos datos vendrán del ESP32.</p>
+  </header>
+
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Secciones" hidden>
+    <button role="tab" id="tabNivel" aria-selected="true">Nivel</button>
+    <button role="tab" id="tabAjustes" aria-selected="false">Ajustes (solo técnico)</button>
+  </nav>
+
+  <section class="test pin" id="pinPanel" hidden>
+    <h2>Acceso del técnico</h2>
+    <p>Escribe el PIN para entrar a los ajustes y la calibración.</p>
+    <form id="pinForm" class="pinrow">
+      <label for="pinIn" class="campo">PIN<input type="password" id="pinIn" inputmode="numeric" autocomplete="off" maxlength="12"></label>
+      <button type="submit" class="primary">Entrar</button>
+      <button type="button" id="pinCancel">Cancelar</button>
+    </form>
+    <p class="err" id="pinErr" hidden>PIN incorrecto. Inténtalo otra vez.</p>
+  </section>
+
+  <section class="panel v-nivel" aria-label="Nivel actual">
+    <div class="tank-area">
+      <div class="scale" aria-hidden="true"><span>100%</span><span>75%</span><span>50%</span><span>25%</span><span>0%</span></div>
+      <div class="tank" role="img" id="tankImg" aria-label="Cisterna al 0%">
+        <div class="tank-inner">
+          <div class="water" id="water">
+          </div>
+          <div class="sensor" id="sensorS" aria-hidden="true"></div>
+          <div class="sensorU" id="sensorU" aria-hidden="true" hidden></div>
+          <div class="mark" id="mark"><span id="markLbl">Alarma 30%</span></div>
+          <div class="mark" id="mark50" style="bottom:50%"><span>Aviso 50%</span></div>
+        </div>
+      </div>
+      <div class="scale right" id="escalaDer" aria-hidden="true"></div>
+    </div>
+
+    <div class="reading">
+      <div>
+        <div class="big" id="pct">0<small>%</small></div>
+        <div class="galbig" id="gal">0 galones <small>de 600</small></div>
+      </div>
+      <dl class="facts">
+        <dt>Altura del agua</dt><dd id="cm">0.0 in de 29.9 in</dd>
+      </dl>
+      <div class="unidad" role="group" aria-label="Unidad de altura">
+        <button id="uIn" aria-pressed="true">Pulgadas (in)</button>
+        <button id="uFt" aria-pressed="false">Pies (ft)</button>
+      </div>
+      <div class="status ok" id="status">Nivel normal</div>
+      <div class="trend" id="trend">Sin cambios</div>
+    </div>
+  </section>
+
+  <section class="test v-nivel" aria-label="Controles de prueba">
+    <h2>Probar la animación</h2>
+    <p>Mueve el nivel o simula consumo y llenado para ver cómo responde el dibujo y la alarma.</p>
+    <label for="lvl">Nivel de prueba <output id="lvlOut">65%</output></label>
+    <input type="range" id="lvl" min="0" max="100" value="65">
+    <div class="row">
+      <button id="gastar" class="primary">Simular consumo</button>
+      <button id="llenar">Simular llenado</button>
+      <button id="parar">Detener</button>
+    </div>
+  </section>
+
+  <section class="test ajustes v-ajustes" id="ajustes" hidden>
+    <h2>Ajustes (solo técnico)</h2>
+    <p>Se configuran una vez al instalar, según la cisterna del cliente.</p>
+    <label for="avi">Aviso amarillo <output id="aviOut">50%</output></label>
+    <input type="range" id="avi" min="20" max="90" value="50">
+    <label for="alm">Alarma roja <output id="almOut">30%</output></label>
+    <input type="range" id="alm" min="5" max="80" value="30">
+    <h3 class="sub">Tipo de sensor</h3>
+    <div class="unidad" role="group" aria-label="Tipo de sensor">
+      <button id="sSum" aria-pressed="true">Sumergible (4-20 mA)</button>
+      <button id="sUlt" aria-pressed="false">Ultrasónico</button>
+    </div>
+    <p id="sNota">El sumergible va en el fondo y mide la altura del agua hacia arriba.</p>
+    <h3 class="sub">Tamaño de la cisterna</h3>
+    <div class="dibujo"><svg id="dib" viewBox="0 0 320 240" role="img" aria-label="Dibujo de la cisterna con sus medidas"></svg></div>
+    <div class="campos">
+      <label for="forma" class="campo">Forma<select id="forma"><option value="redonda">Redonda</option><option value="rect">Cuadrada o rectangular</option></select></label>
+      <label for="diaIn" class="campo f-redonda">Diámetro (in)<input type="number" id="diaIn" min="6" max="300" step="0.5" value="60"></label>
+      <label for="largoIn" class="campo f-rect" hidden>Largo (in)<input type="number" id="largoIn" min="6" max="300" step="0.5" value="60"></label>
+      <label for="anchoIn" class="campo f-rect" hidden>Ancho (in)<input type="number" id="anchoIn" min="6" max="300" step="0.5" value="60"></label>
+      <label for="altTotIn" class="campo">Alto de la cisterna (in)<input type="number" id="altTotIn" min="6" max="200" step="0.5" value="36"></label>
+      <label for="altIn" class="campo">Altura del agua llena (in)<input type="number" id="altIn" min="5" max="100" step="0.1" value="29.9"></label>
+      <label for="galIn" class="campo">Capacidad (galones)<input type="number" id="galIn" min="10" max="20000" step="1" value="600"></label>
+      <label for="montIn" class="campo s-ult" hidden>Altura del sensor desde el fondo (in)<input type="number" id="montIn" min="6" max="200" step="0.5" value="36"></label>
+      <label for="zmIn" class="campo s-ult" hidden>Zona muerta del sensor (in)<input type="number" id="zmIn" min="0" max="40" step="0.5" value="10"></label>
+    </div>
+    <p class="err" id="zmAviso" hidden></p>
+    <div class="row"><button id="calcGal">Calcular galones con las medidas</button></div>
+    <p id="calcNota">El cálculo usa la altura del agua llena. Si sabes la capacidad de fábrica, puedes escribirla tú.</p>
+    <p class="err" id="err" hidden></p>
+    <div class="lecturama">
+      <span id="lecLbl">Señal del sensor ahora</span>
+      <strong id="ma">4.00 mA</strong>
+    </div>
+    <p id="lecNota">Rango del transmisor: 4 mA = 0 inWC, 20 mA = 100 inWC.</p>
+    <div class="s-sum">
+      <h3 class="sub">Calibración del sensor (cero y span)</h3>
+      <p>Igual que al calibrar un transmisor: escribe la corriente que da el sensor en el cero y en el máximo de su rango. Así se corrige un sensor que venga desviado de fábrica.</p>
+      <div class="campos">
+        <label for="calRng" class="campo">Rango del sensor (inWC)<input type="number" id="calRng" min="1" max="2000" step="0.1" value="100"></label>
+        <label for="calZ" class="campo">mA en el cero<input type="number" id="calZ" min="3" max="6" step="0.001" value="4.000"></label>
+        <label for="calS" class="campo">mA en el máximo (span)<input type="number" id="calS" min="10" max="21" step="0.001" value="20.000"></label>
+      </div>
+      <div class="lecturama"><span>Nivel con esta calibración</span><strong id="calNivel">0.0 in</strong></div>
+      <div class="row">
+        <button id="calCero">Usar la lectura actual como cero</button>
+        <button id="calReset">Restablecer 4-20 mA</button>
+      </div>
+      <p class="err" id="calErr" hidden></p>
+    </div>
+    <div class="row"><button id="salirTec">Salir del modo técnico</button></div>
+  </section>
+</div>
+
+<script>
+let calRng = 100, calZ = 4, calS = 20;   // calibración: rango en inWC y mA en cero/span
+const rangoCm = () => calRng * 2.54;
+const $ = id => document.getElementById(id);
+let ALTURA_LLENA = 76;       // cm (29.9 in)
+let GALONES = 600;
+let nivel = 65, anterior = 65, alarma = 30, aviso = 50, timer = null, unidad = 'in';
+let sensor = 'sum', montaje = 36, zonaMuerta = 10;   // montaje y zona muerta en pulgadas (ultrasónico)
+try {
+  unidad = localStorage.getItem('unidad') || 'in';
+  const g = JSON.parse(localStorage.getItem('ajustes') || 'null');
+  if (g) { ALTURA_LLENA = g.alt; GALONES = g.gal; alarma = g.alm; aviso = g.avi; if (g.sen) { sensor = g.sen; montaje = g.mon; zonaMuerta = g.zm; } if (g.cr) { calRng = g.cr; calZ = g.cz; calS = g.cs; } }
+} catch (e) {}
+function guardar(){ try { localStorage.setItem('ajustes', JSON.stringify({alt:ALTURA_LLENA, gal:GALONES, alm:alarma, avi:aviso, sen:sensor, mon:montaje, zm:zonaMuerta, cr:calRng, cz:calZ, cs:calS})); } catch (e) {} }
+function alto(cm){
+  const pulg = cm / 2.54;
+  return unidad === 'ft' ? (pulg / 12).toFixed(2) + ' ft' : pulg.toFixed(1) + ' in';
+}
+function ponerUnidad(u){
+  unidad = u;
+  try { localStorage.setItem('unidad', u); } catch (e) {}
+  $('uIn').setAttribute('aria-pressed', u === 'in');
+  $('uFt').setAttribute('aria-pressed', u === 'ft');
+  pintar();
+}
+
+function pintar(){
+  const p = Math.max(0, Math.min(100, nivel));
+  $('water').style.height = p + '%';
+  const cm = ALTURA_LLENA * p / 100;
+  $('pct').innerHTML = Math.round(p) + '<small>%</small>';
+  $('cm').textContent = alto(cm) + ' de ' + alto(ALTURA_LLENA);
+  $('escalaDer').innerHTML = [100,75,50,25,0].map(v => '<span>' + alto(ALTURA_LLENA * v / 100) + '</span>').join('');
+  $('gal').innerHTML = Math.round(GALONES * p / 100).toLocaleString('es-PR') + ' galones <small>de ' + GALONES.toLocaleString('es-PR') + '</small>';
+  if (sensor === 'ult') $('ma').textContent = Math.max(0, montaje - cm / 2.54).toFixed(1) + ' in';
+  else {
+    maActual = 4 + cm / rangoCm() * 16;   // en la demo, la señal de un sensor ideal
+    $('ma').textContent = maActual.toFixed(2) + ' mA';
+    $('calNivel').textContent = alto(nivelConCal(maActual) * 2.54);
+  }
+  $('tankImg').setAttribute('aria-label', 'Cisterna al ' + Math.round(p) + '%');
+  $('mark').style.bottom = alarma + '%';
+  $('markLbl').textContent = 'Alarma ' + alarma + '%';
+  $('mark').classList.toggle('activa', p <= alarma);
+  $('mark50').style.bottom = aviso + '%';
+  $('mark50').querySelector('span').textContent = 'Aviso ' + aviso + '%';
+  $('mark50').classList.toggle('media', p <= aviso);
+  const s = $('status');
+  if (p <= alarma) { s.className = 'status bad'; s.textContent = 'Alarma: el nivel bajó del ' + alarma + '%'; }
+  else if (p <= aviso) { s.className = 'status warn'; s.textContent = 'Ojo: el nivel bajó del ' + aviso + '%'; }
+  else { s.className = 'status ok'; s.textContent = 'Nivel normal'; }
+  const d = p - anterior;
+  $('trend').textContent = Math.abs(d) < 0.5 ? 'Sin cambios' : (d > 0 ? '▲ Subiendo' : '▼ Bajando');
+  anterior = p;
+  $('lvl').value = Math.round(p); $('lvlOut').textContent = Math.round(p) + '%';
+}
+function simular(paso){
+  clearInterval(timer);
+  timer = setInterval(() => {
+    nivel += paso;
+    if (nivel <= 0 || nivel >= 100){ nivel = Math.max(0, Math.min(100, nivel)); clearInterval(timer); }
+    pintar();
+  }, 700);
+}
+$('lvl').addEventListener('input', e => { clearInterval(timer); nivel = +e.target.value; pintar(); });
+function revisarUmbrales(cambio){
+  let a = +$('alm').value, v = +$('avi').value;
+  if (a >= v) { if (cambio === 'alm') v = Math.min(90, a + 5); else a = Math.max(5, v - 5); }
+  alarma = a; aviso = v;
+  $('alm').value = a; $('avi').value = v;
+  $('almOut').textContent = a + '%'; $('aviOut').textContent = v + '%';
+  guardar(); pintar();
+}
+$('alm').addEventListener('input', () => revisarUmbrales('alm'));
+$('avi').addEventListener('input', () => revisarUmbrales('avi'));
+function revisarCisterna(){
+  const altIn = parseFloat($('altIn').value), gal = parseFloat($('galIn').value);
+  const err = $('err');
+  const altTot = parseFloat($('altTotIn').value);
+  if (sensor === 'sum' && !(altIn >= 5 && altIn <= 100)) { err.textContent = 'La altura del agua llena debe estar entre 5 y 100 pulgadas, que es el máximo que mide el sensor (100 inWC).'; err.hidden = false; return; }
+  if (sensor === 'ult' && !(altIn >= 5 && altIn <= 170)) { err.textContent = 'La altura del agua llena debe estar entre 5 y 170 pulgadas.'; err.hidden = false; return; }
+  if (altTot && altIn > altTot) { err.textContent = 'La altura del agua llena no puede ser mayor que el alto de la cisterna.'; err.hidden = false; return; }
+  if (!(gal >= 10)) { err.textContent = 'La capacidad debe ser de 10 galones o más.'; err.hidden = false; return; }
+  err.hidden = true;
+  ALTURA_LLENA = altIn * 2.54; GALONES = Math.round(gal);
+  guardar(); pintar();
+}
+$('altIn').addEventListener('input', revisarCisterna);
+$('altTotIn').addEventListener('input', revisarCisterna);
+function num(id){ const v = parseFloat($(id).value); return v > 0 ? v : 0; }
+function flecha(x1,y1,x2,y2,cls){
+  return '<line class="' + cls + '" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/>' +
+    (x1 === x2
+      ? '<line class="'+cls+'" x1="'+(x1-5)+'" y1="'+y1+'" x2="'+(x1+5)+'" y2="'+y1+'"/><line class="'+cls+'" x1="'+(x2-5)+'" y1="'+y2+'" x2="'+(x2+5)+'" y2="'+y2+'"/>'
+      : '<line class="'+cls+'" x1="'+x1+'" y1="'+(y1-5)+'" x2="'+x1+'" y2="'+(y1+5)+'"/><line class="'+cls+'" x1="'+x2+'" y1="'+(y2-5)+'" x2="'+x2+'" y2="'+(y2+5)+'"/>');
+}
+function dibujar(){
+  const alto = num('altTotIn'), agua = num('altIn');
+  const r = alto ? Math.max(0, Math.min(1, agua / alto)) : 0.8;
+  const txtAlto = alto ? alto + ' in' : '?';
+  const txtAgua = agua ? agua + ' in' : '?';
+  let s = '';
+  if ($('forma').value === 'redonda') {
+    const cx = 150, rx = 85, ry = 20, top = 50, bot = 195, wy = bot - (bot - top) * r;
+    s += '<path class="cuerpo" d="M'+(cx-rx)+' '+top+' V'+bot+' A'+rx+' '+ry+' 0 0 0 '+(cx+rx)+' '+bot+' V'+top+' Z"/>';
+    s += '<path class="agua" d="M'+(cx-rx)+' '+wy+' V'+bot+' A'+rx+' '+ry+' 0 0 0 '+(cx+rx)+' '+bot+' V'+wy+' Z"/>';
+    s += '<ellipse class="aguatop" cx="'+cx+'" cy="'+wy+'" rx="'+rx+'" ry="'+ry+'"/>';
+    s += '<ellipse class="pared" cx="'+cx+'" cy="'+top+'" rx="'+rx+'" ry="'+ry+'"/>';
+    s += '<path class="pared" d="M'+(cx-rx)+' '+top+' V'+bot+' A'+rx+' '+ry+' 0 0 0 '+(cx+rx)+' '+bot+' V'+top+'"/>';
+    s += flecha(cx-rx, top, cx+rx, top, 'cota');
+    s += '<text x="'+cx+'" y="'+(top-26)+'" text-anchor="middle">Diámetro '+(num('diaIn') ? num('diaIn')+' in' : '?')+'</text>';
+    s += flecha(cx+rx+22, top, cx+rx+22, bot, 'cota');
+    s += '<text x="'+(cx+rx+28)+'" y="'+((top+bot)/2)+'">Alto</text><text x="'+(cx+rx+28)+'" y="'+((top+bot)/2+14)+'">'+txtAlto+'</text>';
+    s += flecha(cx-rx-14, wy, cx-rx-14, bot, 'cotaagua');
+    s += '<text class="azul" x="'+(cx-rx-18)+'" y="'+((wy+bot)/2)+'" text-anchor="end">Agua</text><text class="azul" x="'+(cx-rx-18)+'" y="'+((wy+bot)/2+14)+'" text-anchor="end">'+txtAgua+'</text>';
+  } else {
+    const x0 = 55, x1 = 185, dx = 45, dy = 28, top = 70, bot = 205, wy = bot - (bot - top) * r;
+    s += '<rect class="cuerpo" x="'+x0+'" y="'+top+'" width="'+(x1-x0)+'" height="'+(bot-top)+'"/>';
+    s += '<polygon class="cara" points="'+x1+','+top+' '+(x1+dx)+','+(top-dy)+' '+(x1+dx)+','+(bot-dy)+' '+x1+','+bot+'"/>';
+    s += '<rect class="agua" x="'+x0+'" y="'+wy+'" width="'+(x1-x0)+'" height="'+(bot-wy)+'"/>';
+    s += '<polygon class="agua" opacity=".8" points="'+x1+','+wy+' '+(x1+dx)+','+(wy-dy)+' '+(x1+dx)+','+(bot-dy)+' '+x1+','+bot+'"/>';
+    s += '<polygon class="aguatop" points="'+x0+','+wy+' '+(x0+dx)+','+(wy-dy)+' '+(x1+dx)+','+(wy-dy)+' '+x1+','+wy+'"/>';
+    s += '<polygon class="pared" points="'+x0+','+top+' '+(x0+dx)+','+(top-dy)+' '+(x1+dx)+','+(top-dy)+' '+x1+','+top+'"/>';
+    s += '<polyline class="pared" points="'+x0+','+top+' '+x0+','+bot+' '+x1+','+bot+' '+(x1+dx)+','+(bot-dy)+' '+(x1+dx)+','+(top-dy)+'"/>';
+    s += '<line class="pared" x1="'+x1+'" y1="'+top+'" x2="'+x1+'" y2="'+bot+'"/>';
+    s += flecha(x0, bot+14, x1, bot+14, 'cota');
+    s += '<text x="'+((x0+x1)/2)+'" y="'+(bot+30)+'" text-anchor="middle">Largo '+(num('largoIn') ? num('largoIn')+' in' : '?')+'</text>';
+    s += '<text x="'+(x1+dx/2+8)+'" y="'+(top-dy-6)+'" text-anchor="middle">Ancho '+(num('anchoIn') ? num('anchoIn')+' in' : '?')+'</text>';
+    s += flecha(x1+dx+16, top-dy, x1+dx+16, bot-dy, 'cota');
+    s += '<text x="'+(x1+dx+22)+'" y="'+((top+bot)/2-dy)+'">Alto</text><text x="'+(x1+dx+22)+'" y="'+((top+bot)/2-dy+14)+'">'+txtAlto+'</text>';
+    s += flecha(x0-14, wy, x0-14, bot, 'cotaagua');
+    s += '<text class="azul" x="'+(x0-18)+'" y="'+((wy+bot)/2)+'" text-anchor="end">Agua</text><text class="azul" x="'+(x0-18)+'" y="'+((wy+bot)/2+14)+'" text-anchor="end">'+txtAgua+'</text>';
+  }
+  $('dib').innerHTML = s + dibSensor();
+}
+function dibSensor(){
+  const rnd = $('forma').value === 'redonda';
+  const top = rnd ? 50 : 70, bot = rnd ? 195 : 205, xc = rnd ? 150 : 120;
+  const alto = num('altTotIn') || 36, agua = num('altIn');
+  const ppi = (bot - top) / alto;
+  const wy = bot - Math.min(agua, alto) * ppi;
+  if (sensor === 'sum') {
+    const x = rnd ? 95 : 80;
+    return '<line class="haz" x1="'+x+'" y1="'+(top-20)+'" x2="'+x+'" y2="'+(bot-18)+'"/>' +
+      '<rect class="sens" x="'+(x-5)+'" y="'+(bot-20)+'" width="10" height="16" rx="3"/>' +
+      '<text x="'+(x+9)+'" y="'+(bot-8)+'">Sensor</text>';
+  }
+  const sy = Math.max(top - 30, bot - montaje * ppi);
+  const zmy = Math.min(bot, sy + zonaMuerta * ppi);
+  const left = rnd ? 65 : 55, right = rnd ? 235 : 185;
+  return '<rect class="zm" x="'+left+'" y="'+(sy+2)+'" width="'+(right-left)+'" height="'+Math.max(0, zmy-sy-2)+'"/>' +
+    '<text class="rojo" x="'+(xc+22)+'" y="'+((sy+zmy)/2+4)+'">Zona muerta</text>' +
+    '<rect class="sens" x="'+(xc-14)+'" y="'+(sy-10)+'" width="28" height="12" rx="3"/>' +
+    '<line class="haz" x1="'+xc+'" y1="'+(sy+2)+'" x2="'+xc+'" y2="'+wy+'"/>' +
+    '<text x="'+(xc+18)+'" y="'+(sy-2)+'">Sensor</text>';
+}
+function revisarZona(){
+  const a = $('zmAviso');
+  const dist = montaje - (parseFloat($('altIn').value) || 0);
+  if (sensor === 'ult' && dist < zonaMuerta) {
+    a.textContent = 'Con la cisterna llena, el agua queda a ' + dist.toFixed(1) + ' in del sensor, dentro de la zona muerta (' + zonaMuerta + ' in). Sube el sensor con un tubo o usa un modelo con zona muerta más corta.';
+    a.hidden = false;
+  } else a.hidden = true;
+}
+function ponerSensor(s){
+  sensor = s;
+  const u = s === 'ult';
+  $('sSum').setAttribute('aria-pressed', !u);
+  $('sUlt').setAttribute('aria-pressed', u);
+  document.querySelectorAll('.s-ult').forEach(el => el.hidden = !u);
+  document.querySelectorAll('.s-sum').forEach(el => el.hidden = u);
+  $('sensorS').hidden = u; $('sensorU').hidden = !u;
+  $('sNota').textContent = u ? 'El ultrasónico va en la tapa y mide la distancia hasta el agua. Nivel = altura del sensor − distancia medida.' : 'El sumergible va en el fondo y mide la altura del agua hacia arriba.';
+  $('lecLbl').textContent = u ? 'Distancia del sensor al agua' : 'Señal del sensor ahora';
+  $('lecNota').textContent = u ? 'Mientras más baja el agua, mayor es la distancia que mide el sensor.' : 'Rango del transmisor: 4 mA = 0 inWC, 20 mA = 100 inWC.';
+  guardar(); revisarZona(); dibujar(); pintar();
+}
+$('sSum').onclick = () => ponerSensor('sum');
+$('sUlt').onclick = () => ponerSensor('ult');
+$('montIn').addEventListener('input', e => { const v = parseFloat(e.target.value); if (v > 0) { montaje = v; guardar(); revisarZona(); dibujar(); pintar(); } });
+$('zmIn').addEventListener('input', e => { const v = parseFloat(e.target.value); if (v >= 0) { zonaMuerta = v; guardar(); revisarZona(); dibujar(); } });
+$('altIn').addEventListener('input', revisarZona);
+$('montIn').value = montaje; $('zmIn').value = zonaMuerta;
+['forma','diaIn','largoIn','anchoIn','altTotIn','altIn'].forEach(id => $(id).addEventListener('input', dibujar));
+$('forma').addEventListener('change', dibujar);
+$('forma').addEventListener('change', e => {
+  const r = e.target.value === 'redonda';
+  document.querySelectorAll('.f-redonda').forEach(el => el.hidden = !r);
+  document.querySelectorAll('.f-rect').forEach(el => el.hidden = r);
+});
+$('calcGal').onclick = () => {
+  const h = parseFloat($('altIn').value);
+  let area;
+  if ($('forma').value === 'redonda') { const d = parseFloat($('diaIn').value); area = Math.PI * d * d / 4; }
+  else area = parseFloat($('largoIn').value) * parseFloat($('anchoIn').value);
+  const gal = Math.round(area * h / 231);   // 231 pulgadas cúbicas = 1 galón
+  if (!(gal > 0)) { $('err').textContent = 'Revisa las medidas: falta un número o no es válido.'; $('err').hidden = false; return; }
+  $('galIn').value = gal;
+  $('calcNota').textContent = 'Calculado: ' + gal.toLocaleString('es-PR') + ' galones con el agua llena a ' + h + ' in.';
+  revisarCisterna();
+};
+$('galIn').addEventListener('input', revisarCisterna);
+$('alm').value = alarma; $('avi').value = aviso;
+$('almOut').textContent = alarma + '%'; $('aviOut').textContent = aviso + '%';
+$('altIn').value = (ALTURA_LLENA / 2.54).toFixed(1); $('galIn').value = GALONES;
+$('gastar').onclick = () => simular(-3);
+$('llenar').onclick = () => simular(4);
+$('parar').onclick = () => clearInterval(timer);
+$('uIn').onclick = () => ponerUnidad('in');
+$('uFt').onclick = () => ponerUnidad('ft');
+function verTab(t){
+  const aj = t === 'ajustes';
+  $('tabNivel').setAttribute('aria-selected', !aj);
+  $('tabAjustes').setAttribute('aria-selected', aj);
+  document.querySelectorAll('.v-nivel').forEach(el => el.hidden = aj);
+  document.querySelectorAll('.v-ajustes').forEach(el => el.hidden = !aj);
+}
+// ---------- Calibración ----------
+let maActual = 4;
+function nivelConCal(ma){ return Math.max(0, (ma - calZ) / (calS - calZ) * calRng); }   // en pulgadas
+function revisarCal(){
+  const r = parseFloat($('calRng').value), z = parseFloat($('calZ').value), s = parseFloat($('calS').value);
+  const e = $('calErr');
+  if (!(r > 0)) { e.textContent = 'El rango del sensor tiene que ser mayor que 0.'; e.hidden = false; return; }
+  if (!(z >= 3 && z <= 6)) { e.textContent = 'La corriente del cero debe estar entre 3 y 6 mA.'; e.hidden = false; return; }
+  if (!(s >= 10 && s <= 21 && s > z + 4)) { e.textContent = 'La corriente del máximo debe estar entre 10 y 21 mA.'; e.hidden = false; return; }
+  e.hidden = true; calRng = r; calZ = z; calS = s; guardar(); pintar();
+}
+['calRng','calZ','calS'].forEach(id => $(id).addEventListener('input', revisarCal));
+$('calCero').onclick = () => { $('calZ').value = maActual.toFixed(3); revisarCal(); };
+$('calReset').onclick = () => { $('calZ').value = '4.000'; $('calS').value = '20.000'; revisarCal(); };
+$('calRng').value = calRng; $('calZ').value = calZ.toFixed(3); $('calS').value = calS.toFixed(3);
+
+// ---------- Acceso del técnico ----------
+// PIN provisional. La protección fuerte irá en el ESP32, que pedirá su propia clave por Bluetooth.
+const PIN_HASH = '171dd3a96201a509f08de550db86d2266242ad22b3fdb3377b0a884672dfeed3';
+async function hashPin(p){
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('fulcron:' + p));
+  return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
+}
+let tecnico = false;
+try { tecnico = sessionStorage.getItem('tec') === '1'; } catch (e) {}
+function ponerTecnico(on){
+  tecnico = on;
+  try { on ? sessionStorage.setItem('tec', '1') : sessionStorage.removeItem('tec'); } catch (e) {}
+  $('tabs').hidden = !on;
+  $('pinPanel').hidden = true;
+  verTab(on ? 'ajustes' : 'nivel');
+}
+let toques = 0, tToque = 0;
+$('marca').addEventListener('click', () => {
+  const ahora = Date.now();
+  toques = (ahora - tToque < 1500) ? toques + 1 : 1; tToque = ahora;
+  if (toques >= 5 && !tecnico) { toques = 0; $('pinPanel').hidden = false; $('pinErr').hidden = true; $('pinIn').value = ''; $('pinIn').focus(); }
+});
+$('pinForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  let ok = false;
+  try { ok = (await hashPin($('pinIn').value)) === PIN_HASH; } catch (e) {}
+  if (ok) ponerTecnico(true); else { $('pinErr').hidden = false; $('pinIn').select(); }
+});
+$('pinCancel').onclick = () => { $('pinPanel').hidden = true; };
+$('salirTec').onclick = () => ponerTecnico(false);
+
+ponerSensor(sensor);
+$('tabNivel').onclick = () => verTab('nivel');
+$('tabAjustes').onclick = () => verTab('ajustes');
+ponerUnidad(unidad);
+ponerTecnico(tecnico);
+</script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>

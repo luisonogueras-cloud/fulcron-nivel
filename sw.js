@@ -1,5 +1,5 @@
 // Guarda la app en el celular para que abra aunque no haya internet
-const CACHE = 'fulcron-nivel-v1';
+const CACHE = 'fulcron-nivel-v2';
 const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './favicon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS)));
