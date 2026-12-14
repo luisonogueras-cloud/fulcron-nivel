@@ -1,5 +1,5 @@
 // Guarda la app en el celular para que abra aunque no haya internet
-const CACHE = 'fulcron-nivel-v2';
+const CACHE = 'fulcron-nivel-v3';
 const ARCHIVOS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './favicon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS)));
@@ -12,6 +12,7 @@ self.addEventListener('activate', e => {
 // Primero busca la versión nueva en internet; si no hay conexión, usa la guardada
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  if (new URL(e.request.url).origin !== location.origin) return;   // Firebase va directo, sin pasar por la caché
   e.respondWith(
     fetch(e.request).then(r => {
       if (r.ok && new URL(e.request.url).origin === location.origin) {
