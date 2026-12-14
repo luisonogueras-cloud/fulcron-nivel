@@ -118,6 +118,12 @@ header p{margin:2px 0 0;color:var(--muted);font-size:.9rem}
 .status{padding:10px 12px;border-radius:8px;font-weight:600;font-size:.92rem}
 .ok{background:var(--ok-bg);color:var(--ok)}.warn{background:var(--warn-bg);color:var(--warn)}.bad{background:var(--bad-bg);color:var(--bad)}
 .trend{font-size:.85rem;color:var(--muted)}
+.vivo{font-size:.85rem;color:var(--muted);display:flex;align-items:center;gap:6px}
+.vivo::before{content:'';width:8px;height:8px;border-radius:50%;background:#9aa5b1}
+.vivo.on::before{background:#2e9e5b;box-shadow:0 0 0 3px rgba(46,158,91,.2)}
+.vivo.off::before{background:#c0392b}
+body.envivo #prueba{display:none!important}
+body.envivo #tagDemo,body.envivo #subDemo{display:none!important}
 
 /* Prueba */
 .test{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:14px}
@@ -136,8 +142,8 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
 <div class="wrap">
   <header>
     <div class="marca" id="marca"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,3 22,20 2,20" fill="var(--accent)"/></svg><span>Fulcron Echo</span></div>
-    <h1>Cisterna de la casa <span class="tag">Datos de prueba</span></h1>
-    <p>El agua del dibujo sube y baja según el nivel. Más adelante estos datos vendrán del ESP32.</p>
+    <h1>Cisterna de la casa <span class="tag" id="tagDemo">Datos de prueba</span></h1>
+    <p id="subDemo">El agua del dibujo sube y baja según el nivel. Cuando el equipo esté conectado, verás el nivel real.</p>
   </header>
 
   <nav class="tabs" id="tabs" role="tablist" aria-label="Secciones" hidden>
@@ -186,10 +192,11 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
       </div>
       <div class="status ok" id="status">Nivel normal</div>
       <div class="trend" id="trend">Sin cambios</div>
+      <div class="vivo" id="vivo">Conectando con el equipo…</div>
     </div>
   </section>
 
-  <section class="test v-nivel" aria-label="Controles de prueba">
+  <section class="test v-nivel" id="prueba" aria-label="Controles de prueba">
     <h2>Probar la animación</h2>
     <p>Mueve el nivel o simula consumo y llenado para ver cómo responde el dibujo y la alarma.</p>
     <label for="lvl">Nivel de prueba <output id="lvlOut">65%</output></label>
@@ -236,6 +243,12 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--p
       <strong id="ma">4.00 mA</strong>
     </div>
     <p id="lecNota">Rango del transmisor: 4 mA = 0 inWC, 20 mA = 100 inWC.</p>
+    <h3 class="sub">Equipo en la nube</h3>
+    <div class="campos">
+      <label for="eqIn" class="campo">Número de equipo<input type="text" id="eqIn" autocomplete="off" spellcheck="false" value="equipo001"></label>
+      <label for="sAltIn" class="campo s-sum">Altura del sensor sobre el fondo (in)<input type="number" id="sAltIn" min="0" max="24" step="0.1" value="0"></label>
+    </div>
+    <p id="eqNota">El nivel llega desde Firebase. Usa el mismo nombre que tiene el equipo en el programa del ESP32.</p>
     <div class="s-sum">
       <h3 class="sub">Calibración del sensor (cero y span)</h3>
       <p>Igual que al calibrar un transmisor: escribe la corriente que da el sensor en el cero y en el máximo de su rango. Así se corrige un sensor que venga desviado de fábrica.</p>
@@ -262,13 +275,14 @@ const $ = id => document.getElementById(id);
 let ALTURA_LLENA = 76;       // cm (29.9 in)
 let GALONES = 600;
 let nivel = 65, anterior = 65, alarma = 30, aviso = 50, timer = null, unidad = 'in';
-let sensor = 'sum', montaje = 36, zonaMuerta = 10;   // montaje y zona muerta en pulgadas (ultrasónico)
+let sensor = 'sum', montaje = 36, zonaMuerta = 10;
+let equipo = 'equipo001', sensorAlt = 0, enVivo = false;   // equipo en Firebase y altura del sumergible sobre el fondo (in)   // montaje y zona muerta en pulgadas (ultrasónico)
 try {
   unidad = localStorage.getItem('unidad') || 'in';
   const g = JSON.parse(localStorage.getItem('ajustes') || 'null');
-  if (g) { ALTURA_LLENA = g.alt; GALONES = g.gal; alarma = g.alm; aviso = g.avi; if (g.sen) { sensor = g.sen; montaje = g.mon; zonaMuerta = g.zm; } if (g.cr) { calRng = g.cr; calZ = g.cz; calS = g.cs; } }
+  if (g) { ALTURA_LLENA = g.alt; GALONES = g.gal; alarma = g.alm; aviso = g.avi; if (g.sen) { sensor = g.sen; montaje = g.mon; zonaMuerta = g.zm; } if (g.cr) { calRng = g.cr; calZ = g.cz; calS = g.cs; } if (g.eq) equipo = g.eq; if (g.sa != null) sensorAlt = g.sa; }
 } catch (e) {}
-function guardar(){ try { localStorage.setItem('ajustes', JSON.stringify({alt:ALTURA_LLENA, gal:GALONES, alm:alarma, avi:aviso, sen:sensor, mon:montaje, zm:zonaMuerta, cr:calRng, cz:calZ, cs:calS})); } catch (e) {} }
+function guardar(){ try { localStorage.setItem('ajustes', JSON.stringify({alt:ALTURA_LLENA, gal:GALONES, alm:alarma, avi:aviso, sen:sensor, mon:montaje, zm:zonaMuerta, cr:calRng, cz:calZ, cs:calS, eq:equipo, sa:sensorAlt})); } catch (e) {} }
 function alto(cm){
   const pulg = cm / 2.54;
   return unidad === 'ft' ? (pulg / 12).toFixed(2) + ' ft' : pulg.toFixed(1) + ' in';
@@ -291,7 +305,7 @@ function pintar(){
   $('gal').innerHTML = Math.round(GALONES * p / 100).toLocaleString('es-PR') + ' galones <small>de ' + GALONES.toLocaleString('es-PR') + '</small>';
   if (sensor === 'ult') $('ma').textContent = Math.max(0, montaje - cm / 2.54).toFixed(1) + ' in';
   else {
-    maActual = 4 + cm / rangoCm() * 16;   // en la demo, la señal de un sensor ideal
+    if (!enVivo) maActual = 4 + cm / rangoCm() * 16;   // en la demo, la señal de un sensor ideal
     $('ma').textContent = maActual.toFixed(2) + ' mA';
     $('calNivel').textContent = alto(nivelConCal(maActual) * 2.54);
   }
@@ -481,12 +495,59 @@ function revisarCal(){
   if (!(r > 0)) { e.textContent = 'El rango del sensor tiene que ser mayor que 0.'; e.hidden = false; return; }
   if (!(z >= 3 && z <= 6)) { e.textContent = 'La corriente del cero debe estar entre 3 y 6 mA.'; e.hidden = false; return; }
   if (!(s >= 10 && s <= 21 && s > z + 4)) { e.textContent = 'La corriente del máximo debe estar entre 10 y 21 mA.'; e.hidden = false; return; }
-  e.hidden = true; calRng = r; calZ = z; calS = s; guardar(); pintar();
+  e.hidden = true; calRng = r; calZ = z; calS = s; guardar(); if (enVivo) aplicarLectura(); else pintar();
 }
 ['calRng','calZ','calS'].forEach(id => $(id).addEventListener('input', revisarCal));
 $('calCero').onclick = () => { $('calZ').value = maActual.toFixed(3); revisarCal(); };
 $('calReset').onclick = () => { $('calZ').value = '4.000'; $('calS').value = '20.000'; revisarCal(); };
 $('calRng').value = calRng; $('calZ').value = calZ.toFixed(3); $('calS').value = calS.toFixed(3);
+
+// ---------- Nivel en vivo desde Firebase ----------
+const DB = 'https://fulcron-echo-default-rtdb.firebaseio.com';
+let fuente = null, datos = {}, ultimaHora = 0;
+function aplicarLectura(){
+  if (typeof datos.ma !== 'number') return;
+  maActual = datos.ma;
+  let pulg = nivelConCal(maActual);
+  if (pulg > 0.05) pulg += sensorAlt;            // el sensor queda un poco por encima del fondo
+  nivel = pulg * 2.54 / ALTURA_LLENA * 100;
+  clearInterval(timer);
+  pintar();
+}
+function revisarVivo(){
+  const v = $('vivo');
+  if (!ultimaHora) { v.className = 'vivo'; v.textContent = 'Conectando con el equipo…'; return; }
+  const seg = Math.max(0, Math.round((Date.now() - ultimaHora) / 1000));
+  const activo = seg < 60;
+  if (activo !== enVivo) { enVivo = activo; document.body.classList.toggle('envivo', activo); }
+  if (activo) { v.className = 'vivo on'; v.textContent = 'En vivo · hace ' + seg + ' s'; }
+  else {
+    const h = new Date(ultimaHora);
+    v.className = 'vivo off';
+    v.textContent = 'Sin señal del equipo desde ' + h.toLocaleString('es-PR', {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'});
+  }
+}
+function conectar(){
+  if (fuente) fuente.close();
+  datos = {}; ultimaHora = 0; enVivo = false; document.body.classList.remove('envivo'); revisarVivo();
+  if (!equipo || typeof EventSource === 'undefined') return;
+  fuente = new EventSource(DB + '/equipos/' + encodeURIComponent(equipo) + '.json');
+  const recibir = (ev, unir) => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (!m) return;
+    if (m.path === '/') datos = unir ? Object.assign(datos, m.data || {}) : (m.data || {});
+    else datos[m.path.replace(/^\//, '')] = m.data;
+    if (typeof datos.hora === 'number') ultimaHora = datos.hora;
+    revisarVivo(); if (enVivo) aplicarLectura();
+  };
+  fuente.addEventListener('put', ev => recibir(ev, false));
+  fuente.addEventListener('patch', ev => recibir(ev, true));
+  fuente.addEventListener('cancel', () => { $('vivo').className = 'vivo off'; $('vivo').textContent = 'Sin permiso para leer este equipo'; });
+}
+setInterval(revisarVivo, 1000);
+$('eqIn').value = equipo; $('sAltIn').value = sensorAlt;
+$('eqIn').addEventListener('change', e => { equipo = e.target.value.trim(); guardar(); conectar(); });
+$('sAltIn').addEventListener('input', e => { const v = parseFloat(e.target.value); if (v >= 0) { sensorAlt = v; guardar(); aplicarLectura(); } });
 
 // ---------- Acceso del técnico ----------
 // PIN provisional. La protección fuerte irá en el ESP32, que pedirá su propia clave por Bluetooth.
@@ -524,6 +585,7 @@ $('tabNivel').onclick = () => verTab('nivel');
 $('tabAjustes').onclick = () => verTab('ajustes');
 ponerUnidad(unidad);
 ponerTecnico(tecnico);
+conectar();
 </script>
 
 <script>
